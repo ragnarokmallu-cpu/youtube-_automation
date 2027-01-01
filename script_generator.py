@@ -21,7 +21,7 @@ def generate_video_package(topic: str) -> VideoPackage:
         f"about the following topic: '{topic}'. "
         f"Include a strong 10-second hook, a concise narrated script suitable "
         f"for 3D animated visuals, an SEO-optimized title, description, tags, "
-        f"and keywords."
+        f"and keywords. At the end of the script, explicitly include an engaging call-to-action asking viewers to subscribe to the channel, like the video, and share it with others."
     )
 
     response = client.models.generate_content(
