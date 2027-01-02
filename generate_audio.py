@@ -17,7 +17,7 @@ import sys
 import edge_tts
 from google import genai
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 TARGET_LANGUAGES = {
     "en": "English",
