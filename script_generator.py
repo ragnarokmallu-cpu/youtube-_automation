@@ -40,7 +40,6 @@ if __name__ == "__main__":
     with open("video_package.json", "w", encoding="utf-8") as f:
         f.write(package.model_dump_json(indent=2))
     print(f"Generated video package: {package.title}")
----Quick Copy: Trend Monitoring
 import json
 import os
 from datetime import datetime, timezone
