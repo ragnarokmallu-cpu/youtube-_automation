@@ -1,0 +1,101 @@
+name: YouTube Automation Pipeline
+
+on:
+  schedule:
+    # Runs daily at 06:00 UTC (11:30 AM IST)
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Optional custom topic (leave blank to use top trend)"
+        required: false
+        default: ""
+      region:
+        description: "YouTube trending region code (e.g. IN, US, GB)"
+        required: false
+        default: "IN"
+      languages:
+        description: "Comma-separated language codes (e.g. en,ml,hi,ta,es)"
+        required: false
+        default: "en,ml"
+
+jobs:
+  run-automation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install system tools (FFmpeg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run trend monitor
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          INPUT_REGION: ${{ github.event.inputs.region || 'IN' }}
+        run: |
+          python trend_monitor.py --region "$INPUT_REGION"
+
+      - name: Generate script and SEO metadata (Gemini)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INPUT_TOPIC: ${{ github.event.inputs.topic }}
+        run: |
+          if [ -n "$INPUT_TOPIC" ]; then
+            python script_generator.py --topic "$INPUT_TOPIC"
+          else
+            python script_generator.py --trends-file trends.json
+          fi
+
+      - name: Generate multi-language emotional audio (Edge-TTS + Gemini)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INPUT_LANGUAGES: ${{ github.event.inputs.languages || 'en,ml' }}
+        run: |
+          python generate_audio.py \
+            --package-file video_package.json \
+            --languages "$INPUT_LANGUAGES"
+
+      - name: Apply channel watermark (if master video and logo exist)
+        run: |
+          python watermark.py \
+            --input raw_video.mp4 \
+            --logo channel_logo.png \
+            --output final_watermarked.mp4
+
+      - name: Reply to recent comments (optional)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
+          YT_VIDEO_ID: ${{ secrets.YT_VIDEO_ID }}
+        run: |
+          if [ -f comment_manager.py ] && [ -n "$YT_TOKEN_JSON" ] && [ -n "$YT_VIDEO_ID" ]; then
+            python comment_manager.py --max-comments 5
+          else
+            echo "Skipping comment replies: optional comment_manager.py or secrets not configured."
+          fi
+
+      - name: Upload generated artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-automation-output-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            trends.json
+            video_package.json
+            audio_tracks/
+            final_watermarked.mp4
