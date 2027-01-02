@@ -1,11 +1,21 @@
+#!/usr/bin/env python3
+"""Generate an original YouTube script and SEO metadata package using Gemini."""
+
+import argparse
 import json
 import os
+import sys
 from typing import List
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
 
+DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_TOPIC = "Top AI Breakthroughs Shaping 2027"
+
+
 class VideoPackage(BaseModel):
+    topic: str
     title: str
     hook: str
     script: str
@@ -13,90 +23,84 @@ class VideoPackage(BaseModel):
     tags: List[str]
     keywords: List[str]
 
-def generate_video_package(topic: str) -> VideoPackage:
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
+def pick_topic_from_trends(trends_file: str) -> str:
+    if not os.path.exists(trends_file):
+        return DEFAULT_TOPIC
+
+    with open(trends_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    trending = data.get("trending", [])
+    if trending:
+        # Pick the highest-viewed trending item with a non-empty title
+        ranked = sorted(
+            [item for item in trending if item.get("title")],
+            key=lambda x: x.get("views", 0),
+            reverse=True,
+        )
+        if ranked:
+            return ranked[0]["title"]
+
+    trailers = data.get("trailers", [])
+    for item in trailers:
+        if item.get("title"):
+            return item["title"]
+
+    return DEFAULT_TOPIC
+
+
+def generate_video_package(topic: str, model: str = DEFAULT_MODEL) -> VideoPackage:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        print("Error: GEMINI_API_KEY environment variable is not set.", file=sys.stderr)
+        sys.exit(1)
+
+    client = genai.Client(api_key=api_key)
     prompt = (
         f"Create an original, copyright-safe, engaging YouTube video package "
-        f"about the following topic: '{topic}'. "
+        f"inspired by the following topic: '{topic}'. "
+        f"Do not copy copyrighted lyrics, quotes, or scripts. "
         f"Include a strong 10-second hook, a concise narrated script suitable "
         f"for 3D animated visuals, an SEO-optimized title, description, tags, "
-        f"and keywords. At the end of the script, explicitly include an engaging call-to-action asking viewers to subscribe to the channel, like the video, and share it with others."
+        f"and keywords. Use optional emotion tags like [excited], [happy], [calm], "
+        f"[serious], or [sad] at the start of lines where helpful. "
+        f"If written as dialogue, use English speaker prefixes like 'Host:' and 'Guest:'. "
+        f"At the end of the script, explicitly include a call-to-action asking viewers "
+        f"to like, share, and subscribe."
     )
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model=model,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=VideoPackage,
         ),
     )
+    if not response.text:
+        raise RuntimeError("Gemini returned an empty response.")
+
     return VideoPackage.model_validate_json(response.text)
 
-if __name__ == "__main__":
-    sample_topic = "Top AI Breakthroughs Shaping 2027"
-    package = generate_video_package(sample_topic)
-    with open("video_package.json", "w", encoding="utf-8") as f:
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate YouTube script and SEO metadata with Gemini.")
+    parser.add_argument("--topic", default="", help="Explicit topic override")
+    parser.add_argument("--trends-file", default="trends.json", help="Path to trends.json")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help=f"Gemini model (default: {DEFAULT_MODEL})")
+    parser.add_argument("--output", default="video_package.json", help="Output JSON file path")
+    args = parser.parse_args()
+
+    topic = args.topic.strip() or pick_topic_from_trends(args.trends_file)
+    print(f"Generating video package for topic: {topic}")
+
+    package = generate_video_package(topic, model=args.model)
+    with open(args.output, "w", encoding="utf-8") as f:
         f.write(package.model_dump_json(indent=2))
-    print(f"Generated video package: {package.title}")
-import json
-import os
-from datetime import datetime, timezone
-from googleapiclient.discovery import build
 
-YOUTUBE_API_KEY = os.environ["YOUTUBE_API_KEY"]
+    print(f"Saved video package '{package.title}' to {args.output}")
 
-def get_youtube_client():
-    return build("youtube", "v3", developerKey=YOUTUBE_API_KEY)
-
-def fetch_trending_videos(region_code: str = "IN", max_results: int = 10):
-    youtube = get_youtube_client()
-    response = youtube.videos().list(
-        part="snippet,statistics",
-        chart="mostPopular",
-        regionCode=region_code,
-        maxResults=max_results,
-    ).execute()
-
-    trends = []
-    for item in response.get("items", []):
-        trends.append({
-            "video_id": item["id"],
-            "title": item["snippet"]["title"],
-            "channel": item["snippet"]["channelTitle"],
-            "views": int(item.get("statistics", {}).get("viewCount", 0)),
-            "published_at": item["snippet"]["publishedAt"],
-        })
-    return trends
-
-def search_new_trailers(query: str = "official trailer 2027", max_results: int = 5):
-    youtube = get_youtube_client()
-    response = youtube.search().list(
-        part="snippet",
-        q=query,
-        type="video",
-        order="date",
-        maxResults=max_results,
-    ).execute()
-
-    trailers = []
-    for item in response.get("items", []):
-        trailers.append({
-            "video_id": item["id"]["videoId"],
-            "title": item["snippet"]["title"],
-            "channel": item["snippet"]["channelTitle"],
-            "published_at": item["snippet"]["publishedAt"],
-        })
-    return trailers
 
 if __name__ == "__main__":
-    output = {
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "trending": fetch_trending_videos(region_code="IN", max_results=10),
-        "trailers": search_new_trailers(query="official trailer 2027", max_results=5),
-    }
-    with open("trends.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, indent=2, ensure_ascii=False)
-    print(f"Saved {len(output['trending'])} trends and {len(output['trailers'])} trailers to trends.json")
-    
+    main()
