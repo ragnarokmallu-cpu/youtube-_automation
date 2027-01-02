@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from google import genai
 from google.genai import types
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_TOPIC = "Top AI Breakthroughs Shaping 2027"
 
 
